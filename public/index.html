@@ -1,0 +1,68 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>كود القسيمة</title><style>
+body{font-family:system-ui,Arial;margin:0;background:#0f172a;color:#e2e8f0}main{max-width:760px;margin:auto;padding:16px}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin:12px 0}button{background:#22c55e;border:0;border-radius:8px;padding:12px 18px;font-size:17px;color:#052e16;font-weight:700}
+input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:6px;margin:2px;max-width:100%}
+.code{font-size:38px;letter-spacing:4px;text-align:center;font-weight:800;color:#facc15}td{padding:3px}.small{color:#94a3b8;font-size:13px}
+</style></head><body><main>
+<h2>اعرف كود القسيمة</h2>
+<div class="card"><input type="file" id="f" accept="image/*"> <button onclick="rd()">اعرف كود القسيمة</button>
+<div class="small">ارفع صورة الورقة، راجع الأسماء، وبعدين اضغط "اعمل الكود". مفيش حساب ومفيش رهان بيتحط.</div><div id="st"></div></div>
+<div class="card" id="rv" style="display:none"><table id="tb"></table><button onclick="mk()">اعمل الكود</button></div>
+<div class="card" id="rs" style="display:none"></div>
+<div class="card"><h3>الماتشات القادمة</h3><input id="q" placeholder="ابحث بفريق أو دوري (بالإنجليزي)"> <button onclick="ml()" style="padding:6px 12px">بحث</button>
+<div class="small">اللي 1xBet منزله فعلاً (عادةً كام أسبوع بس). بيتحدث تلقائيًا.</div><div id="ml"></div></div>
+</main><script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>
+<script>
+const DATE=/^\d\d-\d\d-\d\d$/;
+function tidy(s){let t=s.split(/\s+/).filter(Boolean);
+ while(t.length&&(t[0].length<=1||!/[A-Za-z0-9]{2}/.test(t[0])))t.shift();
+ while(t.length&&!/[A-Za-z0-9]{2}/.test(t[t.length-1]))t.pop();
+ return t.filter(x=>/[A-Za-z0-9]/.test(x)&&!(x.length===1&&/[A-Za-z]/.test(x))).join(" ")}
+function choiceOf(txt){let m=txt.match(/(\d+(?:\.\d+)?)\s*(Over|Under)/i);
+ if(m)return{market:m[2].toLowerCase(),line:parseFloat(m[1])};
+ let k=txt.trim().toUpperCase();if(k==="5")k="2";
+ if(["1","X","2","1X","X2","12"].includes(k))return{market:k,line:null};return null}
+// words: [{t,l,t0,w,h}] ; W = image width
+function parse1(ws,W){
+ const hdr=ws.filter(w=>w.t.toLowerCase().startsWith("choices")),val=ws.filter(w=>w.t.toLowerCase().startsWith("values"));
+ const cl=hdr.length?hdr[0].l-20:Math.floor(W*0.62),vl=val.length?val[0].l-20:Math.floor(W*0.85);
+ const dates=ws.filter(w=>DATE.test(w.t)&&w.l<W*0.25).sort((a,b)=>a.t0-b.t0),rows=[];
+ for(const d of dates){const dy=d.t0+d.h/2,lh=d.h;
+  const band=ws.filter(w=>{const c=w.t0+w.h/2;return c>=dy-lh*3.3&&c<=dy+lh*1.2});
+  const team=band.filter(w=>w.l>W*0.2&&w.l<cl-5&&!/^\d\d:\d\d$/.test(w.t));
+  const l1=team.filter(w=>w.t0+w.h/2<dy-lh*0.8),l2=team.filter(w=>w.t0+w.h/2>=dy-lh*0.8);
+  const j=L=>L.sort((a,b)=>a.l-b.l).map(w=>w.t).join(" ");
+  const ch=band.filter(w=>w.l>=cl&&w.l<vl);
+  const ctxt=ch.sort((a,b)=>Math.round(a.t0/lh)-Math.round(b.t0/lh)||a.l-b.l).map(w=>w.t).join(" ");
+  const c=choiceOf(ctxt)||{market:"?",line:null};const dd=d.t.split("-");
+  rows.push({home:tidy(j(l1)),away:tidy(j(l2)),date:`20${dd[2]}-${dd[1]}-${dd[0]}`,...c,y:dy,pitch:lh*6})}
+ return rows}
+function score(r){let bad=0;for(const ch of r.home+r.away)if(!/[A-Za-z0-9 ]/.test(ch))bad++;
+ return (r.market!=="?")*3+(r.home.length>2)+(r.away.length>2)-0.1*bad}
+function merge(all){all.sort((a,b)=>a.y-b.y);const gs=[];
+ for(const r of all){const g=gs[gs.length-1];if(g&&Math.abs(g[g.length-1].y-r.y)<r.pitch*0.5)g.push(r);else gs.push([r])}
+ return gs.map(g=>{const b=g.reduce((x,y)=>score(y)>score(x)?y:x);const{y,pitch,...o}=b;return o})}
+
+
+let rows=[];const MK=["?","1","X","2","1X","12","X2","over","under","btts_yes","btts_no"];
+async function prep(file){const bm=await createImageBitmap(file);const sc=bm.width<1400?2:1;const c=document.createElement('canvas');c.width=bm.width*sc;c.height=bm.height*sc;
+const x=c.getContext('2d');x.drawImage(bm,0,0,c.width,c.height);const id=x.getImageData(0,0,c.width,c.height),d=id.data;let lo=255,hi=0;
+for(let i=0;i<d.length;i+=4){const g=.299*d[i]+.587*d[i+1]+.114*d[i+2];d[i]=d[i+1]=d[i+2]=g;if(g<lo)lo=g;if(g>hi)hi=g}
+const k=255/Math.max(1,hi-lo);for(let i=0;i<d.length;i+=4){const g=(d[i]-lo)*k;d[i]=d[i+1]=d[i+2]=g}x.putImageData(id,0,0);return c}
+function wordsOf(data){const ws=[];const push=x=>ws.push({t:x.text,l:x.bbox.x0,t0:x.bbox.y0,w:x.bbox.x1-x.bbox.x0,h:x.bbox.y1-x.bbox.y0});
+if(data.words&&data.words.length)data.words.forEach(push);else for(const b of data.blocks||[])for(const p of b.paragraphs)for(const l of p.lines)for(const w of l.words)push(w);return ws}
+async function rd(){const f=document.getElementById('f').files[0];if(!f)return;st('بقرأ الصورة... (ممكن ياخد نص دقيقة أول مرة)');
+try{const c=await prep(f);const w=await Tesseract.createWorker('eng');let all=[];
+for(const p of ['4','6','11']){await w.setParameters({tessedit_pageseg_mode:p});const r=await w.recognize(c,{},{blocks:true});all=all.concat(parse1(wordsOf(r.data),c.width))}
+await w.terminate();rows=merge(all);st('لقيت '+rows.length+' ماتش. راجعهم:');draw()}catch(e){st('فشل قراءة الصورة: '+e)}}
+function st(t){document.getElementById('st').textContent=t}
+function draw(){document.getElementById('rv').style.display='block';
+document.getElementById('tb').innerHTML=rows.map((r,i)=>`<tr><td><input value="${r.home}" onchange="rows[${i}].home=this.value"></td><td><input value="${r.away}" onchange="rows[${i}].away=this.value"></td><td><select onchange="rows[${i}].market=this.value">${MK.map(m=>`<option ${m==r.market?'selected':''}>${m}</option>`)}</select></td><td><input size=4 value="${r.line??''}" onchange="rows[${i}].line=this.value===''?null:parseFloat(this.value)"></td><td><button style="padding:2px 8px;background:#ef4444" onclick="rows.splice(${i},1);draw()">x</button></td></tr>`).join('')}
+async function mk(){st('بعمل الكود...');const r=await fetch('/api/code',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(rows)});const d=await r.json();
+const el=document.getElementById('rs');el.style.display='block';if(d.error){el.textContent='خطأ: '+d.error;return}
+el.innerHTML=(d.code?`<div class="code">${d.code}</div>`:'<b>مفيش كود</b>')+'<p>اتحط في الكود:</p>'+d.loaded.map(l=>`<div>✔ ${l[0]} - ${l[1]} | ${l[2]} | ${l[3]}</div>`).join('')+'<p>ملاحظات:</p>'+d.log.filter(l=>l.join(' ').match(/NOT|NOTE|reversed|OFFERED|error/)).map(l=>`<div>⚠ ${l.join(' ')}</div>`).join('');st('')}
+async function ml(){const q=document.getElementById('q').value;const d=await(await fetch('/api/matches?q='+encodeURIComponent(q))).json();
+document.getElementById('ml').innerHTML=`<p>${d.count} ماتش (${d.note})</p>`+(d.removed.length?'<p>اتشالوا من القايمة (ممكن اتأجلوا/اتلغوا): '+d.removed.map(m=>m.home+' - '+m.away).join('، ')+'</p>':'')+'<table>'+d.matches.map(m=>`<tr><td>${m.when}</td><td>${m.home} - ${m.away}</td><td class=small>${m.league}</td></tr>`).join('')+'</table>'}
+ml();
+</script></body></html>
